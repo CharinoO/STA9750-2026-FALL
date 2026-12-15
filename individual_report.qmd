@@ -1,0 +1,315 @@
+---
+title: "Shared Benefit"
+subtitle: "Are protected bike lanes built where theyʼre needed most?"
+author: "Charino Oldan"
+description: "Citi That Never Sleeps · STA 9750 · Fall 2026"
+format:
+  html:
+    theme: cosmo
+    toc: true
+    toc-depth: 2
+    code-fold: true
+    code-tools: true
+    code-summary: "Show R code"
+    embed-resources: true
+    fig-width: 8
+    fig-height: 3.5
+    fig-retina: 2
+params:
+  rebuild: false
+execute:
+  message: false
+  warning: true
+  error: false
+---
+
+## Where would a shared benefit matter most?
+
+Across 197 New York City neighborhoods, the third with the highest motorist casualty rates averaged **2.1% protected bike lane coverage**. The third with the lowest rates averaged **9.6%**. I expected places with more injuries to have more protection. Manhattan helps explain why the citywide pattern looks so different.
+
+Our team asked **“Are protected bike lanes built where they’re needed most?”** My part asks **“Are lanes placed where other road users are hurt too?”** I focus on motorists because the police crash records let me identify casualties in motor vehicles separately from cyclist casualties. The results cannot speak for pedestrians. I also distinguish where protection exists from what happens after a lane opens. Our data are much better suited to the first question.
+
+If two neighborhoods have similar cyclist casualty rates, I would look at whether motorists also get hurt in separate crashes. That gives planners another way to decide where to investigate a street redesign. I first compare coverage across motorist casualty rates. I then test whether those rates help explain cyclist casualties after accounting for differences in neighborhood characteristics.
+
+## From police reports to neighborhoods
+
+### Count people and separate the crashes
+
+I use [NYPD collision records](https://data.cityofnewyork.us/d/h9gi-nx95) from 2019 through 2024. Each row describes a crash. A collision injuring three people contributes three casualties, even though it occupies one row. For each road user group I add injuries and deaths. That gives the total burden recorded by police, with no extra weight for severity. A neighborhood with many minor injuries can therefore rank above one with fewer, more serious crashes.
+
+I keep weekdays from 6 a.m. up to 7 p.m. because the population estimate is designed for the working day. I count motorist casualties only when the same crash records zero cyclist casualties. For example, if a cyclist and a motorist are both injured in one collision, the cyclist enters my outcome and the motorist contributes zero to my comparison measure. Otherwise the same event could make the two series rise together mechanically. The cost is that my motorist count understates the full burden on motorists.
+
+The time filter removes more records than any other step in @fig-retention. That is intentional. The harder problem is the 8,738 weekday daytime reports with missing locations. They account for 10% of eligible crashes, compared with 6.3% among crashes involving a cyclist casualty (team presentation, slide 6). Another 131 points fall outside all neighborhood boundaries.
+
+```{r}
+#| label: fig-retention
+#| fig-height: 2.8
+#| fig-cap: "Crash records retained at successive steps, before excluding nonresidential areas. Counts come from the team’s reference run. Each bar starts at zero."
+#| fig-alt: "179,765 crashes meet the date and casualty criteria, 87,363 occur during weekday daytime hours, and 78,494 can be mapped to a neighborhood."
+plot_retention <- function(total, daytime, missing_xy, outside) {
+  counts <- c(total, daytime, daytime - missing_xy - outside)
+  stopifnot(all(diff(counts) <= 0), min(counts) > 0)
+  old <- par(mar = c(.2, .2, .2, .2), family = "sans")
+  on.exit(par(old))
+  plot.new()
+  plot.window(xlim = c(0, 1), ylim = c(.4, 3.5), xaxs = "i", yaxs = "i")
+  y <- 3:1
+  text(.01, y + .18, c("2019–2024 eligible crashes", "Weekdays, 6 a.m. to 7 p.m.",
+                        "Mapped to an NTA"), adj = 0, col = "#193F3A", cex = .95)
+  text(.99, y + .18, format(counts, big.mark = ",", trim = TRUE),
+       adj = 1, font = 2, col = "#193F3A")
+  rect(.01, y - .32, .99, y - .05, col = "#E8EFED", border = NA)
+  rect(.01, y - .32, .01 + .98 * counts / total, y - .05,
+       col = c("#63817D", "#357972", "#11574D"), border = NA)
+}
+plot_retention(179765, 87363, 8738, 131)
+```
+
+If reports from one borough are harder to locate, that borough could appear safer simply because fewer crashes enter its count. The rebuild checks coordinate loss separately for both groups.
+
+### Put the two rates on the same scale
+
+I assign each point to a [2020 Neighborhood Tabulation Area](https://data.cityofnewyork.us/d/9nt8-h7nd), or NTA. Of 262 areas, 65 were nonresidential, including parks and airports. All remaining areas met the minimum of 5,000 daytime people. That floor prevents a handful of crashes in a nearly empty area from producing an extreme rate. The final 197 neighborhoods recorded 14,339 cyclist casualties.
+
+For neighborhood $i$, I estimate daytime population $D_i$ using residents and employed residents from the [2019–2023 American Community Survey](https://www.census.gov/programs-surveys/acs/data/summary-file.html) and workplace jobs from [2022 LODES](https://lehd.ces.census.gov/data/). I use the city’s [tract equivalency file](https://data.cityofnewyork.us/d/hm78-6dwm) to sum counts before computing neighborhood percentages. This gives a large tract the appropriate influence on the neighborhood total.
+
+$$
+D_i = \text{residents}_i - \text{employed residents}_i + \text{jobs}_i,
+\qquad M_i = \frac{1{,}000 A_i}{D_i}.
+$$
+
+Here $A_i$ counts motorist casualties in the separate crashes defined above. Replacing $A_i$ with cyclist casualties $Y_i$ gives the cyclist rate. Both measures accumulate six years of casualties per 1,000 estimated daytime people. They describe a place over the study period. They cannot tell an individual driver or cyclist the probability of an injury on a trip.
+
+For example, 300 casualties among 20,000 daytime people give a rate of 15 per 1,000. Holding casualties fixed and doubling the estimated population brings that rate down to 7.5. The same neighborhood would move from the upper edge of the middle group to the lowest group in the presentation. Manhattan’s large job centers make this more than a hypothetical concern. Jobs also miss shoppers and visitors, and a person working remotely may be counted at an office they rarely visit.
+
+### Measure the network at a common date
+
+I use [NYC DOT bike routes](https://data.cityofnewyork.us/d/mzxg-pwib) installed by December 31, 2021 and still active on that date. A segment qualifies if any directional facility field identifies protection. This includes protected paths and excludes painted lanes. The team identified 6,518 qualifying segments among 29,695 route records. A common date near the middle of the study reduces the chance of crediting recent projects for protection that was absent during most of the crash window.
+
+I split routes and [ordinary street centerlines](https://data.cityofnewyork.us/d/inkn-q76z) at neighborhood borders in New York State Plane coordinates. I then divide protected kilometers by street kilometers and multiply by 100. The measure is capped at 100% because greenways can add protected distance away from the street network. It measures network length relative to local street length. A protected path along a waterfront can raise coverage while leaving the busiest inland intersection unchanged.
+
+## What the citywide average hides
+
+The average neighborhood had 4.7% coverage, but the median was only 1.7%. In 57 neighborhoods there was no protected segment at all. With so many zeros and a much higher mean than median, I wanted to see whether a few well-connected areas were driving the comparison. I started with the three motorist rate groups from our presentation and then looked at the same chart without Manhattan.
+
+```{r}
+#| label: published-coverage
+# Slide 12 supplies rounded group means, not the underlying NTA records.
+coverage <- data.frame(
+  group = c("Low", "Middle", "High"),
+  city = c(9.6, 2.4, 2.1),
+  outside = c(3.3, 2.3, 1.8)
+)
+gap <- function(x) x[1] - x[length(x)]
+stopifnot(isTRUE(all.equal(gap(coverage$city), 7.5)),
+          isTRUE(all.equal(gap(coverage$outside), 1.5)))
+```
+
+```{r}
+#| label: explore-coverage
+#| results: asis
+# Pass only the displayed summaries to the browser. No remote libraries needed.
+cat('<div id="coverage"><b>Mean protected coverage by motorist casualty rate</b>
+<div><label>Geography <select id="geo"><option value="both">Compare both</option>
+<option value="city">All NYC</option><option value="outside">Outside Manhattan</option></select></label>
+<button id="export" type="button">Save CSV</button></div>
+<div id="bars" aria-live="polite"></div>
+<small>Common scale from 0% to 10%. Each neighborhood receives equal weight.
+Source: Citi That Never Sleeps, slide 12.</small></div>')
+cat(sprintf('<script type="application/json" id="means">{"city":[%s],"outside":[%s]}</script>',
+            paste(coverage$city, collapse = ","), paste(coverage$outside, collapse = ",")))
+```
+
+```{=html}
+<script>
+(() => {
+ const d = JSON.parse(document.getElementById('means').textContent);
+ const geo = document.getElementById('geo'), bars = document.getElementById('bars');
+ const names = {city:'NYC (197)', outside:'Rest of NYC (165)'};
+ const groups = ['Low · below 9','Middle · 9 to 15','High · above 15'];
+ const keys = () => geo.value === 'both' ? Object.keys(d) : [geo.value];
+ function draw(){
+   bars.replaceChildren();
+   groups.forEach((g,i)=>{
+     const title=document.createElement('strong');
+     title.textContent=g+' per 1,000'; bars.append(title);
+     keys().forEach(k=>{
+       const row=document.createElement('div'); row.className='rowbar';
+       const v=d[k][i], color=k==='city'?'#146555':'#996013';
+       row.innerHTML='<span>'+names[k]+'</span><div class="track"><div class="bar" style="width:'+
+         (10*v)+'%;background:'+color+'"></div></div><b>'+v.toFixed(1)+'%</b>';
+       bars.append(row);
+     });
+   });
+   const note=document.createElement('p');
+   note.textContent='Low minus high, in percentage points — '+keys().map(k=>
+     names[k]+' '+(d[k][0]-d[k][2]).toFixed(1)).join(' · ');
+   bars.append(note);
+ }
+ geo.addEventListener('change',draw); draw();
+ document.getElementById('export').onclick=()=>{
+   const csv=['group,'+keys().join(','),...groups.map((g,i)=>g+','+keys().map(k=>d[k][i]).join(','))];
+   const a=document.createElement('a');
+   a.href=URL.createObjectURL(new Blob([csv.join('\n')],{type:'text/csv'}));
+   a.download='coverage_percent.csv'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+ };
+})();
+</script>
+```
+
+The largest change occurs between the low and middle groups. Citywide, mean coverage falls from 9.6% to 2.4%, then slips just 0.3 percentage points to 2.1%. So a headline comparing only the endpoints misses the shape of the relationship. The low-rate group stands out.
+
+Removing Manhattan leaves 165 neighborhoods. The gap between low and high groups shrinks from 7.5 to 1.5 percentage points. Where does that change come from? As @fig-sensitivity shows, almost all of the shift occurs in the low-rate group. The high-rate group changes by just 0.3 points.
+
+```{r}
+#| label: fig-sensitivity
+#| fig-height: 2.8
+#| fig-cap: "Difference in mean coverage when Manhattan is excluded, in percentage points. Each value subtracts the citywide mean for that group from the corresponding mean outside Manhattan."
+#| fig-alt: "Mean coverage differs by minus 6.3 points in the low group, minus 0.1 in the middle group and minus 0.3 in the high group."
+plot_shift <- function(data) {
+  change <- data$outside - data$city
+  old <- par(mar = c(2.4, 4.8, .5, .7), family = "sans", las = 1)
+  on.exit(par(old))
+  y <- 3:1
+  plot(NA, xlim = c(-7.6, .15), ylim = c(.5, 3.5), axes = FALSE,
+       xlab = "", ylab = "", xaxs = "i")
+  abline(v = -7:0, col = "#E1EBE9")
+  abline(v = 0, col = "#4B6562")
+  rect(change, y - .21, 0, y + .21, col = "#146555", border = NA)
+  text(change - .12, y, sprintf("%+.1f", change), adj = 1, font = 2,
+       col = "#17463E", cex = .92)
+  axis(2, at = y, labels = data$group, tick = FALSE, line = -.4)
+  axis(1, at = -7:0, tick = FALSE, line = -.5, cex.axis = .86)
+}
+plot_shift(coverage)
+```
+
+The low group’s mean falls from 9.6% to 3.3%. The citywide comparison therefore depends heavily on which neighborhoods appear in the low-rate group. The bars compare two geographic samples at one point in time. The network itself stays fixed.
+
+The remaining four boroughs still differ in street layout, commuting patterns and network investment. Our presentation (slide 12) also reports that the motorist rate did not clearly predict coverage when comparing neighborhoods within the same borough. Removing Manhattan and comparing within boroughs answer different questions. The first still allows differences between Brooklyn and Queens to influence the result. The second gives each borough its own baseline.
+
+### How I check placement
+
+For the reconstruction, I hold the presentation’s cutoffs of 9 and 15 fixed across both samples. This keeps each neighborhood in the same group when I exclude Manhattan. If the slide rounded the boundaries, dividing neighborhoods into exact thirds could produce slightly different means.
+
+The appendix fits two quasibinomial regressions because coverage is a proportion that can equal zero. The first relates coverage to the log motorist measure alone. The second adds borough indicators. Each neighborhood receives equal weight. The resulting odds ratios describe protected coverage. In the next model I change the outcome to cyclist casualties, so the coefficients answer a different question.
+
+## Do the two groups experience danger in the same places?
+
+I model cyclist casualties with a negative binomial regression because the outcome is a count and neighborhood counts can vary more than a Poisson model allows. The population offset fixes the coefficient on log daytime population at one. At the same fitted rate, a neighborhood with twice the daytime population has twice the expected count. My expanded model is
+
+$$
+\log E(Y_i\mid X_i)=\log D_i+\alpha+\beta L_i+
+\gamma\log(1+M_i)+\mathbf{x}_i^\top\boldsymbol{\delta}.
+$$
+
+$L_i$ is coverage in units of ten percentage points. The controls in $\mathbf{x}_i$ include standardized poverty, non-Hispanic Black and Hispanic population shares, the percentage of workers commuting by bike, and log street length. Bike commuting helps account for differences in riding activity, although it measures where workers live and misses delivery trips. I first fit the model without the motorist term, then add it while keeping the other predictors unchanged.
+
+```{r}
+#| label: fig-ratios
+#| fig-cap: "Adjusted cyclist casualty rate ratios and 95% Wald intervals from Table 1. The vertical line marks equal rates. The motorist and coverage terms use different units."
+#| fig-alt: "Coverage rate ratios move from 0.81 to 0.89 after adjustment. The motorist rate ratio is 1.41, with its interval entirely above one."
+#| fig-height: 3.1
+rr <- data.frame(
+  label = c("Coverage, baseline", "Coverage, expanded", "Motorist rate, expanded"),
+  estimate = c(.81, .89, 1.41), low = c(.73, .80, 1.21), high = c(.90, .99, 1.65)
+)
+draw_intervals <- function(x) {
+  old <- par(mar = c(3, .5, .5, .5), family = "sans")
+  on.exit(par(old))
+  y <- rev(seq_len(nrow(x)))
+  ink <- c("#146555", "#146555", "#996013")
+  plot(NA, xlim = c(-.12, 2.30), ylim = c(.45, 3.55), axes = FALSE,
+       xlab = "", ylab = "", xaxs = "i")
+  abline(v = 1, lty = 2, col = "#536565")
+  text(-.11, y, x$label, adj = 0, cex = .85)
+  segments(x$low, y, x$high, y, col = ink, lwd = 3)
+  points(x$estimate, y, pch = 21, bg = ink, col = "white", cex = 1.6)
+  text(2.29, y, sprintf("%.2f (%.2f–%.2f)", x$estimate, x$low, x$high),
+       adj = 1, cex = .83)
+  axis(1, at = c(.75, 1, 1.25, 1.5, 1.65), col = NA, col.axis = "#405755")
+}
+draw_intervals(rr)
+```
+
+The motorist term has a rate ratio of **1.41** with a 95% confidence interval of **1.21 to 1.65**. The log transformation keeps zero rates and reduces the influence of unusually high values. A one-unit increase in $\log(1+M)$ multiplies $1+M$ by about 2.72. Reading the coefficient as a 41% increase for each extra casualty per 1,000 would substantially overstate the association.
+
+A more familiar comparison is moving from 9 to 15 motorist casualties per 1,000. Holding the other predictors fixed, the fitted cyclist rate changes by a factor of $1.41^{\log(16/10)}$, or about **1.18**. That translates to roughly 18% more cyclist casualties per daytime person. These values use the chart boundaries to illustrate the model. They are not observed group averages.
+
+```{r}
+#| label: rate-contrast
+contrast <- function(ratio, from, to) ratio^(log1p(to) - log1p(from))
+knitr::kable(data.frame(
+  Comparison = "9 to 15 motorist casualties per 1,000",
+  Estimate = sprintf("%.2f", contrast(rr$estimate[3], 9, 15)),
+  Interval = sprintf("%.2f to %.2f", contrast(rr$low[3], 9, 15),
+                      contrast(rr$high[3], 9, 15))),
+  col.names = c("Change in motorist rate", "Cyclist rate ratio", "Approx. 95% CI"),
+  caption = "Model contrast calculated from rounded Table 1 estimates.")
+```
+
+The shaded band in @fig-contrast widens as the comparison moves further from 9. At 9, the fitted rate is compared with itself, so the ratio equals one by definition. The narrow band there tells us nothing about the precision of an individual neighborhood’s injury count.
+
+```{r}
+#| label: fig-contrast
+#| fig-height: 3.8
+#| fig-cap: "Fitted cyclist casualty rate relative to a motorist rate of 9 per 1,000, holding controls fixed. The shaded area is an approximate pointwise 95% confidence band derived from Table 1. The curve illustrates the model between the slide’s two cutoffs."
+#| fig-alt: "The fitted cyclist rate ratio rises from 1.00 at 9 motorist casualties per thousand to 1.18 at 15. The approximate confidence interval at 15 is 1.09 to 1.27."
+plot_contrast <- function(term, reference = 9, end = 15) {
+  x <- seq(reference, end, length.out = 151)
+  fit <- contrast(term$estimate, reference, x)
+  lo <- contrast(term$low, reference, x)
+  hi <- contrast(term$high, reference, x)
+  old <- par(mar = c(4, 4.3, .6, .8), family = "sans", mgp = c(2.5, .7, 0))
+  on.exit(par(old))
+  plot(x, fit, type = "n", ylim = c(.98, 1.30), axes = FALSE,
+       xlab = "Motorist casualties per 1,000 daytime people",
+       ylab = "Cyclist rate ratio")
+  ticks <- seq(1, 1.30, by = .05)
+  abline(h = ticks, col = "#E1EBE9")
+  polygon(c(x, rev(x)), c(lo, rev(hi)), col = "#CDE6DE", border = NA)
+  abline(h = 1, lty = 2, col = "#536565")
+  lines(x, fit, col = "#146555", lwd = 3)
+  points(c(reference, end), range(fit), pch = 19, col = "#146555", cex = 1.2)
+  axis(1, at = reference:end, tick = FALSE)
+  axis(2, at = ticks, labels = sprintf("%.2f", ticks), las = 1, tick = FALSE)
+  text(end, tail(fit, 1) + .035, sprintf("%.2f", tail(fit, 1)),
+       adj = 1, font = 2, col = "#104E44")
+}
+plot_contrast(rr[3, ])
+```
+
+The coverage coefficient also changes. A ten-point difference in coverage goes with a 19% lower cyclist rate in the baseline model and an 11% lower rate after including motorist casualties. The expanded interval reaches 0.99, close to equal rates. Ten points is a large comparison relative to the median coverage of 1.7%. For a one-point increase, the expanded estimate is $0.89^{1/10}$, about a 1.2% lower fitted rate.
+
+## Limitations
+
+**Who enters the data.** Police reports miss unreported injuries, and the weekday window excludes nights and weekends. Cyclists commuting to work may travel on different streets from people riding for recreation. The analysis cannot establish whether weekend riders encounter the same gaps in protection.
+
+**Exposure and geography.** Both rates use the same estimated daytime population. Underestimating it inflates both rates, even with separate crash records. I also lack counts of trips and distance traveled. A neighborhood with more cyclists can have more casualties even if each trip is relatively safe. Nearby NTAs share roads, so treating them as independent may make the reported confidence intervals too narrow.
+
+**Timing and causality.** The 2021 network snapshot overlaps six years of crashes. A lane installed in late 2021 appears alongside injuries that happened before it opened. A lane installed in 2022 receives no credit for later protection. Street design may also influence both groups’ injuries. Adjusting for motorist casualties could remove part of a genuine safety benefit. The shift from 19% to 11% cannot isolate that benefit.
+
+**What coverage misses.** Two neighborhoods can each have two protected kilometers per 100 street kilometers. In one, the lane might connect a residential area to a transit hub. In the other, several short segments might end before busy intersections. The coverage measure gives both neighborhoods the same score, even though a cyclist may have a much harder time completing a protected trip in the second.
+
+## Recommendations for NYC DOT
+
+I would start with the team’s 49 high-need, low-coverage neighborhoods and check whether both groups’ injuries occur on the same corridors. If motorists are hurt on a highway and cyclists on a nearby commercial street, the neighborhood average could hide two distinct problems.
+
+Chen et al. (2012) compared changes in crashes on NYC streets with new bike lanes against changes on comparison streets. I would adapt that approach to protected lanes by comparing streets receiving protection with similar streets scheduled for later construction. I would check injury trends before installation, measure bicycle and vehicle volumes, and track injuries separately for each group afterward. Nearby streets also deserve attention in case a redesign shifts traffic elsewhere.
+
+## Conclusion
+
+**The neighborhoods where motorists were hurt more often did not consistently receive more protection.** Across NYC, the highest motorist casualty group averaged 2.1% coverage, compared with 9.6% in the lowest group. Outside Manhattan, those averages were much closer at 1.8% and 3.3%. Within boroughs, the team found no clear relationship between the motorist rate and lane coverage.
+
+Motorist injuries still help identify places worth investigating. Moving from 9 to 15 motorist casualties per 1,000 corresponded to an estimated 18% higher cyclist rate after adjustment. For our team’s broader question, that distinction matters. The two groups show signs of shared danger, but the data cannot establish whether installing a lane would reduce injuries for both.
+
+## References
+
+- Chen, L., Chen, C., Srinivasan, R., McKnight, C. E., Ewing, R., & Roe, M. (2012). [Evaluating the safety effects of bicycle lanes in New York City](https://doi.org/10.2105/AJPH.2011.300319). *American Journal of Public Health, 102*(6), 1120–1127.
+- NYPD. [Motor Vehicle Collisions — Crashes](https://data.cityofnewyork.us/d/h9gi-nx95), 2019–2024.
+- NYC Department of Transportation. [New York City Bike Routes](https://data.cityofnewyork.us/d/mzxg-pwib), December 2021 snapshot reconstructed from segment dates.
+- NYC Open Data. [Centerline](https://data.cityofnewyork.us/d/inkn-q76z), ordinary streets.
+- NYC Department of City Planning. [2020 NTA boundaries](https://data.cityofnewyork.us/d/9nt8-h7nd) and [tract-to-NTA equivalency](https://data.cityofnewyork.us/d/hm78-6dwm).
+- U.S. Census Bureau. [2019–2023 ACS five-year summary files](https://www.census.gov/programs-surveys/acs/data/summary-file.html), tables B01003, B03002, B08301, B23025 and C17002.
+- U.S. Census Bureau. [LEHD Origin-Destination Employment Statistics](https://lehd.ces.census.gov/data/), 2022 New York Workplace Area Characteristics, all jobs.
+
